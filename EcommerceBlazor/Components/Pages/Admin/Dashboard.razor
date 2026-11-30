@@ -1,0 +1,161 @@
+@page "/admin"
+@layout AdminLayout
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject NavigationManager Navigation
+
+<PageTitle>Trang chủ Quản trị</PageTitle>
+
+<div class="container-fluid p-0">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h3 class="fw-bold mb-0 text-dark">Tổng quan Hệ thống</h3>
+            <small class="text-muted">Thống kê nhanh về sản phẩm, khách hàng và kho hàng</small>
+        </div>
+        <div class="d-flex gap-2">
+            <a href="admin/products" class="btn btn-primary btn-sm">
+                <i class="bi bi-box-seam me-1"></i> Quản lý Sản phẩm
+            </a>
+            <a href="admin/customers" class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-people me-1"></i> Quản lý Khách hàng
+            </a>
+        </div>
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+        </div>
+    }
+    else
+    {
+        <!-- Stats Cards -->
+        <div class="row g-3 mb-4">
+            <div class="col-sm-6 col-xl-3">
+                <div class="card border-0 shadow-sm rounded-3">
+                    <div class="card-body d-flex align-items-center">
+                        <div class="rounded-circle bg-primary-subtle text-primary p-3 me-3">
+                            <i class="bi bi-box-seam fs-3"></i>
+                        </div>
+                        <div>
+                            <span class="text-muted small fw-semibold">Tổng Sản phẩm</span>
+                            <h3 class="fw-bold mb-0">@totalProducts</h3>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-sm-6 col-xl-3">
+                <div class="card border-0 shadow-sm rounded-3">
+                    <div class="card-body d-flex align-items-center">
+                        <div class="rounded-circle bg-success-subtle text-success p-3 me-3">
+                            <i class="bi bi-people fs-3"></i>
+                        </div>
+                        <div>
+                            <span class="text-muted small fw-semibold">Tổng Khách hàng</span>
+                            <h3 class="fw-bold mb-0">@totalCustomers</h3>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-sm-6 col-xl-3">
+                <div class="card border-0 shadow-sm rounded-3">
+                    <div class="card-body d-flex align-items-center">
+                        <div class="rounded-circle bg-info-subtle text-info p-3 me-3">
+                            <i class="bi bi-stack fs-3"></i>
+                        </div>
+                        <div>
+                            <span class="text-muted small fw-semibold">Tổng Tồn kho</span>
+                            <h3 class="fw-bold mb-0">@totalStockUnits</h3>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-sm-6 col-xl-3">
+                <div class="card border-0 shadow-sm rounded-3">
+                    <div class="card-body d-flex align-items-center">
+                        <div class="rounded-circle bg-warning-subtle text-warning p-3 me-3">
+                            <i class="bi bi-exclamation-triangle fs-3"></i>
+                        </div>
+                        <div>
+                            <span class="text-muted small fw-semibold">Sắp hết hàng (&le; 10)</span>
+                            <h3 class="fw-bold mb-0 text-warning">@lowStockCount</h3>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Recent Products Table Preview -->
+        <div class="card border-0 shadow-sm rounded-3">
+            <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+                <h5 class="fw-bold mb-0">Sản phẩm mới cập nhật</h5>
+                <a href="admin/products" class="btn btn-link btn-sm text-decoration-none">Xem tất cả &rarr;</a>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Tên sản phẩm</th>
+                            <th>Đơn vị</th>
+                            <th class="text-end">Giá bán</th>
+                            <th class="text-center">Tồn kho</th>
+                            <th class="text-center">Trạng thái</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var p in recentProducts)
+                        {
+                            <tr>
+                                <td class="fw-semibold">@p.Name</td>
+                                <td>@(p.Unit ?? "Chiếc")</td>
+                                <td class="text-end text-primary fw-bold">@p.SellingPrice.ToString("C")</td>
+                                <td class="text-center">
+                                    <span class="badge @(p.StockQuantity <= 10 ? "bg-warning text-dark" : "bg-success")">
+                                        @p.StockQuantity
+                                    </span>
+                                </td>
+                                <td class="text-center">
+                                    @if (p.Status)
+                                    {
+                                        <span class="badge bg-success">Hiển thị</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-secondary">Ẩn</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private bool isLoading = true;
+    private int totalProducts;
+    private int totalCustomers;
+    private int totalStockUnits;
+    private int lowStockCount;
+    private List<Product> recentProducts = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var context = await DbFactory.CreateDbContextAsync();
+
+        totalProducts = await context.Products.CountAsync();
+        totalCustomers = await context.Users.CountAsync();
+        totalStockUnits = await context.Products.SumAsync(p => (int?)p.StockQuantity) ?? 0;
+        lowStockCount = await context.Products.CountAsync(p => p.StockQuantity <= 10);
+        recentProducts = await context.Products.OrderByDescending(p => p.CreatedDate).Take(5).ToListAsync();
+
+        isLoading = false;
+    }
+}

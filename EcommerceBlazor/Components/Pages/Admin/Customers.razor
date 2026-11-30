@@ -1,0 +1,397 @@
+@page "/admin/customers"
+@layout AdminLayout
+@inject IDbContextFactory<AppDbContext> DbFactory
+
+<PageTitle>Quản lý Khách hàng</PageTitle>
+
+<div class="container-fluid p-0">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h3 class="fw-bold mb-0 text-dark">Quản lý Khách hàng</h3>
+            <small class="text-muted">Danh sách tài khoản và hồ sơ khách hàng đã đăng ký</small>
+        </div>
+        <button class="btn btn-primary" @onclick="OpenCreateModal">
+            <i class="bi bi-person-plus me-1"></i> Thêm Khách hàng
+        </button>
+    </div>
+
+    @if (!string.IsNullOrEmpty(alertMessage))
+    {
+        <div class="alert @alertClass alert-dismissible fade show" role="alert">
+            <i class="bi @alertIcon me-2"></i>@alertMessage
+            <button type="button" class="btn-close" @onclick="() => alertMessage = null"></button>
+        </div>
+    }
+
+    <!-- Search Bar -->
+    <div class="card border-0 shadow-sm rounded-3 mb-4">
+        <div class="card-body">
+            <div class="row g-2 align-items-center">
+                <div class="col-md-6">
+                    <div class="input-group">
+                        <span class="input-group-text bg-light"><i class="bi bi-search"></i></span>
+                        <input type="text" class="form-control" placeholder="Tìm theo tên, email, số điện thoại hoặc thành phố..."
+                               @bind="searchTerm" @bind:event="oninput" @bind:after="ApplyFilter" />
+                    </div>
+                </div>
+                <div class="col-md-6 text-end">
+                    <span class="text-muted small">Tổng cộng: <strong>@filteredCustomers.Count</strong> khách hàng</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Customers Table -->
+    <div class="card border-0 shadow-sm rounded-3">
+        @if (isLoading)
+        {
+            <div class="text-center py-5">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading...</span>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th scope="col">Mã</th>
+                            <th scope="col">Họ và tên</th>
+                            <th scope="col">Giới tính</th>
+                            <th scope="col">Ngày sinh</th>
+                            <th scope="col">Số điện thoại</th>
+                            <th scope="col">Email</th>
+                            <th scope="col">Thành phố</th>
+                            <th scope="col">Địa chỉ</th>
+                            <th scope="col" class="text-center">Thao tác</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (!filteredCustomers.Any())
+                        {
+                            <tr>
+                                <td colspan="9" class="text-center py-5 text-muted">
+                                    <i class="bi bi-people fs-2 d-block mb-1"></i>
+                                    Không tìm thấy dữ liệu khách hàng nào.
+                                </td>
+                            </tr>
+                        }
+                        else
+                        {
+                            @foreach (var c in filteredCustomers)
+                            {
+                                <tr>
+                                    <td class="fw-semibold text-muted">#@c.Id</td>
+                                    <td>
+                                        <div class="fw-bold text-dark">@c.FullName</div>
+                                        <small class="text-muted">Đăng ký: @c.CreatedDate.ToString("dd/MM/yyyy")</small>
+                                    </td>
+                                    <td>
+                                        @if (!string.IsNullOrEmpty(c.Gender))
+                                        {
+                                            <span class="badge bg-light text-dark border">@c.Gender</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">—</span>
+                                        }
+                                    </td>
+                                    <td>@(c.BirthDate.HasValue ? c.BirthDate.Value.ToString("dd/MM/yyyy") : "—")</td>
+                                    <td>@(c.Phone ?? "—")</td>
+                                    <td>
+                                        <a href="mailto:@c.Email" class="text-decoration-none">@c.Email</a>
+                                    </td>
+                                    <td>@(c.City ?? "—")</td>
+                                    <td class="text-truncate" style="max-width: 150px;" title="@c.Address">
+                                        @(c.Address ?? "—")
+                                    </td>
+                                    <td class="text-center">
+                                        <div class="btn-group btn-group-sm">
+                                            <button class="btn btn-outline-primary" @onclick="() => OpenEditModal(c)" title="Chỉnh sửa">
+                                                <i class="bi bi-pencil"></i>
+                                            </button>
+                                            <button class="btn btn-outline-danger" @onclick="() => ConfirmDelete(c)" title="Xóa">
+                                                <i class="bi bi-trash"></i>
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+<!-- Modal Create / Edit Customer -->
+@if (showModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title fw-bold">
+                        <i class="bi @(isEditMode ? "bi-pencil-square" : "bi-person-plus") me-2"></i>
+                        @(isEditMode ? "Cập nhật hồ sơ khách hàng" : "Thêm mới khách hàng")
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="CloseModal"></button>
+                </div>
+                <EditForm Model="editingCustomer" OnValidSubmit="SaveCustomer">
+                    <DataAnnotationsValidator />
+                    <div class="modal-body p-4">
+                        @if (!string.IsNullOrEmpty(formErrorMessage))
+                        {
+                            <div class="alert alert-danger py-2 small mb-3">@formErrorMessage</div>
+                        }
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-8">
+                                <label class="form-label fw-semibold">Họ và tên <span class="text-danger">*</span></label>
+                                <InputText @bind-Value="editingCustomer.FullName" class="form-control" placeholder="Nguyễn Văn A" />
+                                <ValidationMessage For="@(() => editingCustomer.FullName)" class="text-danger small" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Giới tính</label>
+                                <InputSelect @bind-Value="editingCustomer.Gender" class="form-select">
+                                    <option value="">-- Chọn giới tính --</option>
+                                    <option value="Nam">Nam</option>
+                                    <option value="Nữ">Nữ</option>
+                                    <option value="Khác">Khác</option>
+                                </InputSelect>
+                            </div>
+                        </div>
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold">Email <span class="text-danger">*</span></label>
+                                <InputText type="email" @bind-Value="editingCustomer.Email" class="form-control" placeholder="nguyenvana@gmail.com" />
+                                <ValidationMessage For="@(() => editingCustomer.Email)" class="text-danger small" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold">Số điện thoại</label>
+                                <InputText @bind-Value="editingCustomer.Phone" class="form-control" placeholder="0901234567" />
+                                <ValidationMessage For="@(() => editingCustomer.Phone)" class="text-danger small" />
+                            </div>
+                        </div>
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold">Ngày sinh</label>
+                                <InputDate @bind-Value="editingCustomer.BirthDate" class="form-control" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold">Tỉnh / Thành phố</label>
+                                <InputText @bind-Value="editingCustomer.City" class="form-control" placeholder="Hà Nội, TP.HCM..." />
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">Địa chỉ chi tiết</label>
+                            <InputTextArea @bind-Value="editingCustomer.Address" class="form-control" rows="2" placeholder="Số nhà, tên đường, phường/xã..." />
+                        </div>
+                    </div>
+                    <div class="modal-footer bg-light">
+                        <button type="button" class="btn btn-secondary" @onclick="CloseModal">Hủy bỏ</button>
+                        <button type="submit" class="btn btn-primary px-4" disabled="@isSaving">
+                            @if (isSaving)
+                            {
+                                <span class="spinner-border spinner-border-sm me-1"></span>
+                                <span>Đang lưu...</span>
+                            }
+                            else
+                            {
+                                <i class="bi bi-save me-1"></i>
+                                <span>Lưu dữ liệu</span>
+                            }
+                        </button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Modal Delete Confirmation -->
+@if (customerToDelete != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title fw-bold">
+                        <i class="bi bi-exclamation-triangle-fill me-2"></i> Xác nhận xóa khách hàng
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="() => customerToDelete = null"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <p class="mb-2">Bạn có chắc chắn muốn xóa hồ sơ khách hàng này?</p>
+                    <div class="p-3 bg-light rounded border">
+                        <strong class="text-dark">@customerToDelete.FullName</strong>
+                        <div class="text-muted small mt-1">
+                            Email: @customerToDelete.Email | SĐT: @(customerToDelete.Phone ?? "N/A")
+                        </div>
+                    </div>
+                    <small class="text-danger d-block mt-2">Hành động này sẽ xóa vĩnh viễn tài khoản khỏi cơ sở dữ liệu.</small>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-secondary" @onclick="() => customerToDelete = null">Hủy</button>
+                    <button type="button" class="btn btn-danger" @onclick="ExecuteDelete">
+                        <i class="bi bi-trash me-1"></i> Xóa khách hàng
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<User> allCustomers = new();
+    private List<User> filteredCustomers = new();
+    private bool isLoading = true;
+    private bool isSaving = false;
+
+    // Filters
+    private string searchTerm = string.Empty;
+
+    // Modal state
+    private bool showModal = false;
+    private bool isEditMode = false;
+    private User editingCustomer = new();
+    private User? customerToDelete;
+    private string? formErrorMessage;
+
+    // Alerts
+    private string? alertMessage;
+    private string alertClass = "alert-success";
+    private string alertIcon = "bi-check-circle-fill";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadCustomers();
+    }
+
+    private async Task LoadCustomers()
+    {
+        isLoading = true;
+        await using var context = await DbFactory.CreateDbContextAsync();
+        allCustomers = await context.Users.OrderByDescending(u => u.CreatedDate).ToListAsync();
+        ApplyFilter();
+        isLoading = false;
+    }
+
+    private void ApplyFilter()
+    {
+        var query = allCustomers.AsEnumerable();
+
+        if (!string.IsNullOrWhiteSpace(searchTerm))
+        {
+            query = query.Where(u => u.FullName.Contains(searchTerm, StringComparison.OrdinalIgnoreCase)
+                                  || u.Email.Contains(searchTerm, StringComparison.OrdinalIgnoreCase)
+                                  || (u.Phone != null && u.Phone.Contains(searchTerm, StringComparison.OrdinalIgnoreCase))
+                                  || (u.City != null && u.City.Contains(searchTerm, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        filteredCustomers = query.ToList();
+    }
+
+    private void OpenCreateModal()
+    {
+        editingCustomer = new User { CreatedDate = DateTime.UtcNow };
+        formErrorMessage = null;
+        isEditMode = false;
+        showModal = true;
+    }
+
+    private void OpenEditModal(User customer)
+    {
+        editingCustomer = new User
+        {
+            Id = customer.Id,
+            FullName = customer.FullName,
+            Gender = customer.Gender,
+            BirthDate = customer.BirthDate,
+            Phone = customer.Phone,
+            Email = customer.Email,
+            Address = customer.Address,
+            City = customer.City,
+            CreatedDate = customer.CreatedDate
+        };
+        formErrorMessage = null;
+        isEditMode = true;
+        showModal = true;
+    }
+
+    private void CloseModal()
+    {
+        showModal = false;
+        editingCustomer = new();
+        formErrorMessage = null;
+    }
+
+    private async Task SaveCustomer()
+    {
+        isSaving = true;
+        formErrorMessage = null;
+        await using var context = await DbFactory.CreateDbContextAsync();
+
+        // Check duplicate email
+        var duplicate = await context.Users.AnyAsync(u => u.Email == editingCustomer.Email && u.Id != editingCustomer.Id);
+        if (duplicate)
+        {
+            formErrorMessage = "Email này đã được sử dụng bởi một khách hàng khác.";
+            isSaving = false;
+            return;
+        }
+
+        if (isEditMode)
+        {
+            context.Users.Update(editingCustomer);
+            await context.SaveChangesAsync();
+            ShowAlert($"Cập nhật khách hàng '{editingCustomer.FullName}' thành công.", "alert-success", "bi-check-circle-fill");
+        }
+        else
+        {
+            editingCustomer.CreatedDate = DateTime.UtcNow;
+            context.Users.Add(editingCustomer);
+            await context.SaveChangesAsync();
+            ShowAlert($"Đã thêm mới khách hàng '{editingCustomer.FullName}'.", "alert-success", "bi-check-circle-fill");
+        }
+
+        isSaving = false;
+        CloseModal();
+        await LoadCustomers();
+    }
+
+    private void ConfirmDelete(User customer)
+    {
+        customerToDelete = customer;
+    }
+
+    private async Task ExecuteDelete()
+    {
+        if (customerToDelete != null)
+        {
+            await using var context = await DbFactory.CreateDbContextAsync();
+            var target = await context.Users.FindAsync(customerToDelete.Id);
+            if (target != null)
+            {
+                context.Users.Remove(target);
+                await context.SaveChangesAsync();
+                ShowAlert($"Đã xóa khách hàng '{customerToDelete.FullName}'.", "alert-info", "bi-info-circle-fill");
+            }
+            customerToDelete = null;
+            await LoadCustomers();
+        }
+    }
+
+    private void ShowAlert(string message, string cssClass, string icon)
+    {
+        alertMessage = message;
+        alertClass = cssClass;
+        alertIcon = icon;
+    }
+}

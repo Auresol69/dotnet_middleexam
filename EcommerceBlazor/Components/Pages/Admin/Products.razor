@@ -1,0 +1,421 @@
+@page "/admin/products"
+@layout AdminLayout
+@inject IDbContextFactory<AppDbContext> DbFactory
+
+<PageTitle>Quản lý Sản phẩm</PageTitle>
+
+<div class="container-fluid p-0">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h3 class="fw-bold mb-0 text-dark">Quản lý Sản phẩm</h3>
+            <small class="text-muted">Danh sách và thông tin chi tiết các mặt hàng trong kho</small>
+        </div>
+        <button class="btn btn-primary" @onclick="OpenCreateModal">
+            <i class="bi bi-plus-lg me-1"></i> Thêm Sản phẩm
+        </button>
+    </div>
+
+    @if (!string.IsNullOrEmpty(alertMessage))
+    {
+        <div class="alert @alertClass alert-dismissible fade show" role="alert">
+            <i class="bi @alertIcon me-2"></i>@alertMessage
+            <button type="button" class="btn-close" @onclick="() => alertMessage = null"></button>
+        </div>
+    }
+
+    <!-- Search & Filter Bar -->
+    <div class="card border-0 shadow-sm rounded-3 mb-4">
+        <div class="card-body">
+            <div class="row g-2 align-items-center">
+                <div class="col-md-6">
+                    <div class="input-group">
+                        <span class="input-group-text bg-light"><i class="bi bi-search"></i></span>
+                        <input type="text" class="form-control" placeholder="Tìm theo tên sản phẩm hoặc đơn vị tính..."
+                               @bind="searchTerm" @bind:event="oninput" @bind:after="ApplyFilter" />
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <select class="form-select" @bind="selectedStatus" @bind:after="ApplyFilter">
+                        <option value="">Tất cả trạng thái</option>
+                        <option value="active">Đang hiển thị</option>
+                        <option value="inactive">Đang ẩn</option>
+                    </select>
+                </div>
+                <div class="col-md-3 text-end">
+                    <span class="text-muted small">Tổng cộng: <strong>@filteredProducts.Count</strong> sản phẩm</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Products Table -->
+    <div class="card border-0 shadow-sm rounded-3">
+        @if (isLoading)
+        {
+            <div class="text-center py-5">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading...</span>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th scope="col">Mã</th>
+                            <th scope="col">Tên sản phẩm</th>
+                            <th scope="col">Danh mục</th>
+                            <th scope="col">Đơn vị</th>
+                            <th scope="col" class="text-end">Giá bán</th>
+                            <th scope="col" class="text-end">Giá vốn</th>
+                            <th scope="col" class="text-center">Tồn kho</th>
+                            <th scope="col" class="text-center">Trạng thái</th>
+                            <th scope="col" class="text-center">Thao tác</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (!filteredProducts.Any())
+                        {
+                            <tr>
+                                <td colspan="9" class="text-center py-5 text-muted">
+                                    <i class="bi bi-inbox fs-2 d-block mb-1"></i>
+                                    Không tìm thấy sản phẩm nào phù hợp.
+                                </td>
+                            </tr>
+                        }
+                        else
+                        {
+                            @foreach (var p in filteredProducts)
+                            {
+                                <tr>
+                                    <td class="fw-semibold text-muted">#@p.Id</td>
+                                    <td>
+                                        <div class="fw-bold text-dark">@p.Name</div>
+                                        <small class="text-muted">Ngày tạo: @p.CreatedDate.ToString("dd/MM/yyyy")</small>
+                                    </td>
+                                    <td>
+                                        <span class="badge bg-light text-secondary border">
+                                            @(p.CategoryId.HasValue ? $"Danh mục #{p.CategoryId}" : "Không có")
+                                        </span>
+                                    </td>
+                                    <td>@(p.Unit ?? "Chiếc")</td>
+                                    <td class="text-end fw-bold text-primary">@p.SellingPrice.ToString("C")</td>
+                                    <td class="text-end text-muted">@p.CostPrice.ToString("C")</td>
+                                    <td class="text-center">
+                                        @if (p.StockQuantity > 10)
+                                        {
+                                            <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">@p.StockQuantity</span>
+                                        }
+                                        else if (p.StockQuantity > 0)
+                                        {
+                                            <span class="badge bg-warning-subtle text-warning border border-warning-subtle px-2 py-1">@p.StockQuantity (Thấp)</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1">Hết hàng</span>
+                                        }
+                                    </td>
+                                    <td class="text-center">
+                                        @if (p.Status)
+                                        {
+                                            <span class="badge bg-success">Hiển thị</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-secondary">Đã ẩn</span>
+                                        }
+                                    </td>
+                                    <td class="text-center">
+                                        <div class="btn-group btn-group-sm">
+                                            <button class="btn btn-outline-primary" @onclick="() => OpenEditModal(p)" title="Chỉnh sửa">
+                                                <i class="bi bi-pencil"></i>
+                                            </button>
+                                            <button class="btn btn-outline-danger" @onclick="() => ConfirmDelete(p)" title="Xóa">
+                                                <i class="bi bi-trash"></i>
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+<!-- Modal Create / Edit Product -->
+@if (showModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title fw-bold">
+                        <i class="bi @(isEditMode ? "bi-pencil-square" : "bi-plus-circle") me-2"></i>
+                        @(isEditMode ? "Chỉnh sửa sản phẩm" : "Thêm mới sản phẩm")
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="CloseModal"></button>
+                </div>
+                <EditForm Model="editingProduct" OnValidSubmit="SaveProduct">
+                    <DataAnnotationsValidator />
+                    <div class="modal-body p-4">
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">Tên sản phẩm <span class="text-danger">*</span></label>
+                            <InputText @bind-Value="editingProduct.Name" class="form-control" placeholder="Ví dụ: Laptop Gaming ASUS ROG" />
+                            <ValidationMessage For="@(() => editingProduct.Name)" class="text-danger small" />
+                        </div>
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Mã danh mục (CategoryId)</label>
+                                <InputNumber @bind-Value="editingProduct.CategoryId" class="form-control" placeholder="1" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Mã nhà cung cấp (SupplierId)</label>
+                                <InputNumber @bind-Value="editingProduct.SupplierId" class="form-control" placeholder="1" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Đơn vị tính</label>
+                                <InputText @bind-Value="editingProduct.Unit" class="form-control" placeholder="Chiếc, Hộp, Kg..." />
+                            </div>
+                        </div>
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Giá bán <span class="text-danger">*</span></label>
+                                <div class="input-group">
+                                    <span class="input-group-text">$</span>
+                                    <InputNumber @bind-Value="editingProduct.SellingPrice" class="form-control" step="0.01" />
+                                </div>
+                                <ValidationMessage For="@(() => editingProduct.SellingPrice)" class="text-danger small" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Giá vốn <span class="text-danger">*</span></label>
+                                <div class="input-group">
+                                    <span class="input-group-text">$</span>
+                                    <InputNumber @bind-Value="editingProduct.CostPrice" class="form-control" step="0.01" />
+                                </div>
+                                <ValidationMessage For="@(() => editingProduct.CostPrice)" class="text-danger small" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Số lượng tồn kho <span class="text-danger">*</span></label>
+                                <InputNumber @bind-Value="editingProduct.StockQuantity" class="form-control" />
+                                <ValidationMessage For="@(() => editingProduct.StockQuantity)" class="text-danger small" />
+                            </div>
+                        </div>
+
+                        <div class="form-check form-switch mt-3">
+                            <InputCheckbox @bind-Value="editingProduct.Status" class="form-check-input" role="switch" id="productStatusSwitch" />
+                            <label class="form-check-label fw-semibold" for="productStatusSwitch">
+                                Cho phép hiển thị trên trang cửa hàng
+                            </label>
+                        </div>
+                    </div>
+                    <div class="modal-footer bg-light">
+                        <button type="button" class="btn btn-secondary" @onclick="CloseModal">Hủy bỏ</button>
+                        <button type="submit" class="btn btn-primary px-4" disabled="@isSaving">
+                            @if (isSaving)
+                            {
+                                <span class="spinner-border spinner-border-sm me-1"></span>
+                                <span>Đang lưu...</span>
+                            }
+                            else
+                            {
+                                <i class="bi bi-save me-1"></i>
+                                <span>Lưu dữ liệu</span>
+                            }
+                        </button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Modal Delete Confirmation -->
+@if (productToDelete != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title fw-bold">
+                        <i class="bi bi-exclamation-triangle-fill me-2"></i> Xác nhận xóa sản phẩm
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="() => productToDelete = null"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <p class="mb-2">Bạn có chắc chắn muốn xóa sản phẩm này khỏi cơ sở dữ liệu?</p>
+                    <div class="p-3 bg-light rounded border">
+                        <strong class="text-dark">@productToDelete.Name</strong>
+                        <div class="text-muted small mt-1">
+                            Mã: #@productToDelete.Id | Giá: @productToDelete.SellingPrice.ToString("C") | Tồn: @productToDelete.StockQuantity
+                        </div>
+                    </div>
+                    <small class="text-danger d-block mt-2">Hành động này không thể hoàn tác.</small>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-secondary" @onclick="() => productToDelete = null">Hủy</button>
+                    <button type="button" class="btn btn-danger" @onclick="ExecuteDelete">
+                        <i class="bi bi-trash me-1"></i> Xóa vĩnh viễn
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<Product> allProducts = new();
+    private List<Product> filteredProducts = new();
+    private bool isLoading = true;
+    private bool isSaving = false;
+
+    // Filter controls
+    private string searchTerm = string.Empty;
+    private string selectedStatus = string.Empty;
+
+    // Modal state
+    private bool showModal = false;
+    private bool isEditMode = false;
+    private Product editingProduct = new();
+    private Product? productToDelete;
+
+    // Alerts
+    private string? alertMessage;
+    private string alertClass = "alert-success";
+    private string alertIcon = "bi-check-circle-fill";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadProducts();
+    }
+
+    private async Task LoadProducts()
+    {
+        isLoading = true;
+        await using var context = await DbFactory.CreateDbContextAsync();
+        allProducts = await context.Products.OrderByDescending(p => p.CreatedDate).ToListAsync();
+        ApplyFilter();
+        isLoading = false;
+    }
+
+    private void ApplyFilter()
+    {
+        var query = allProducts.AsEnumerable();
+
+        if (!string.IsNullOrWhiteSpace(searchTerm))
+        {
+            query = query.Where(p => p.Name.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) 
+                                  || (p.Unit != null && p.Unit.Contains(searchTerm, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        if (selectedStatus == "active")
+        {
+            query = query.Where(p => p.Status);
+        }
+        else if (selectedStatus == "inactive")
+        {
+            query = query.Where(p => !p.Status);
+        }
+
+        filteredProducts = query.ToList();
+    }
+
+    private void OpenCreateModal()
+    {
+        editingProduct = new Product
+        {
+            Status = true,
+            CreatedDate = DateTime.UtcNow,
+            SellingPrice = 0,
+            CostPrice = 0,
+            StockQuantity = 1
+        };
+        isEditMode = false;
+        showModal = true;
+    }
+
+    private void OpenEditModal(Product product)
+    {
+        // Shallow copy for editing
+        editingProduct = new Product
+        {
+            Id = product.Id,
+            Name = product.Name,
+            CategoryId = product.CategoryId,
+            SupplierId = product.SupplierId,
+            Unit = product.Unit,
+            SellingPrice = product.SellingPrice,
+            CostPrice = product.CostPrice,
+            StockQuantity = product.StockQuantity,
+            Status = product.Status,
+            CreatedDate = product.CreatedDate
+        };
+        isEditMode = true;
+        showModal = true;
+    }
+
+    private void CloseModal()
+    {
+        showModal = false;
+        editingProduct = new();
+    }
+
+    private async Task SaveProduct()
+    {
+        isSaving = true;
+        await using var context = await DbFactory.CreateDbContextAsync();
+
+        if (isEditMode)
+        {
+            context.Products.Update(editingProduct);
+            await context.SaveChangesAsync();
+            ShowAlert($"Đã cập nhật sản phẩm '{editingProduct.Name}' thành công.", "alert-success", "bi-check-circle-fill");
+        }
+        else
+        {
+            editingProduct.CreatedDate = DateTime.UtcNow;
+            context.Products.Add(editingProduct);
+            await context.SaveChangesAsync();
+            ShowAlert($"Đã thêm mới sản phẩm '{editingProduct.Name}'.", "alert-success", "bi-check-circle-fill");
+        }
+
+        isSaving = false;
+        CloseModal();
+        await LoadProducts();
+    }
+
+    private void ConfirmDelete(Product product)
+    {
+        productToDelete = product;
+    }
+
+    private async Task ExecuteDelete()
+    {
+        if (productToDelete != null)
+        {
+            await using var context = await DbFactory.CreateDbContextAsync();
+            var target = await context.Products.FindAsync(productToDelete.Id);
+            if (target != null)
+            {
+                context.Products.Remove(target);
+                await context.SaveChangesAsync();
+                ShowAlert($"Đã xóa sản phẩm '{productToDelete.Name}'.", "alert-info", "bi-info-circle-fill");
+            }
+            productToDelete = null;
+            await LoadProducts();
+        }
+    }
+
+    private void ShowAlert(string message, string cssClass, string icon)
+    {
+        alertMessage = message;
+        alertClass = cssClass;
+        alertIcon = icon;
+    }
+}
